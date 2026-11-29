@@ -115,6 +115,9 @@ objekt  { t: 'pen' | 'line' | 'rect', c: barva, w: tloušťka, p: [x, y, x, y…
   co nejméně.
 - `v: 4` znamená, že projekt je v aktuálním formátu. Starší projekty se při otevření
   jednou převedou (`upgradePage`).
+- V IndexedDB je stránka zabalená jako `{ j, d }`: `j` jsou objekty bez bodů v JSON, `d` jsou všechny
+  body v jednom `Float64Array` (`packPage`, `unpackPage`). Starší záznamy s obyčejnými poli se načtou
+  taky. Ukládá se 1,5 s po posledním tahu, nikdy uprostřed tahu, a hned při odchodu z appky.
 - Záloha `.json` obsahuje `{ app: 'komiks', v: 1, name, w, h, pages }`. Import kontroluje
   každé pole (`validProject`), protože soubor přichází zvenku.
 
@@ -122,8 +125,10 @@ objekt  { t: 'pen' | 'line' | 'rect', c: barva, w: tloušťka, p: [x, y, x, y…
 
 - **Vykreslování:** dvě plátna přes celou plochu editoru. `base` drží stránku, `live`
   ukazuje rozdělaný tah. Bílý papír je `div#paper` pod nimi. Pohled je `scale` (CSS px
-  na mm) a posun `ox`, `oy`. Při zoomu se všechno znovu vykreslí z vektorů, takže to zůstává
-  ostré. Při otočení iPadu se pohled vrátí na celou stránku (`fit`).
+  na mm) a posun `ox`, `oy`. Během zoomu prsty se jen posouvá a zvětšuje hotový obrázek (CSS `transform`),
+  po zastavení nebo zvednutí prstů se všechno znovu vykreslí z vektorů, takže to zůstává ostré.
+  Rozdělaný tah se dokresluje po kouscích (`inkNew`) a hotový tah se na `base` jen přidá (`add`),
+  celá stránka se kvůli němu nepřekresluje. Během tahu se plátna nemění (`needFit`). Při otočení iPadu se pohled vrátí na celou stránku (`fit`).
 - **Vstup:** pointer events + `getCoalescedEvents`. Pero, tužka i myš kreslí. Prst
   (`pointerType 'touch'`) jde do gest (`gestureMove`), pokud je zapnuté „Jen Pencil“ nebo
   jsou na displeji dva prsty. Stránkou hýbou jen dva prsty, jeden se ignoruje, aby ji
@@ -152,7 +157,7 @@ objekt  { t: 'pen' | 'line' | 'rect', c: barva, w: tloušťka, p: [x, y, x, y…
   na měření). V každém obratu se jako špička vezme bod nejdál od začátku obratu. Tah se
   ve špičkách rozdělí a každý kus se vyhladí zvlášť. U konců kusu se okno zmenšuje, takže
   začátek, konec i špičky se nepohnou. Body se zaznamenávají po půl pixelu obrazovky, takže kreslení při velkém zoomu
-  není hranaté. Živý náhled ukazuje už vyhlazený tah.
+  není hranaté. Živý náhled ukazuje nevyhlazenou čáru, vyhladí se až po zvednutí Pencilu.
 - **Kyblík** (`bucket`): stránka bez ostatních výplní se vykreslí do pomocného plátna
   v 6 px/mm (asi 150 DPI). Z místa ťuknutí se vyplní všechny sousední pixely, které nejsou
   čára. Výplň se pak o 2 px rozšíří pod okolní čáry, aby u kraje nezůstal bílý lem.
@@ -206,7 +211,7 @@ tlačítkem „Sdílet soubor“. Opravdové sdílení se dá vyzkoušet jen na 
 
 ## Nasazení nové verze
 
-1. V `sw.js` zvyš `VERSION` (teď `komiks-v9`). Bez toho by appka na ploše dál používala
+1. V `sw.js` zvyš `VERSION` (teď `komiks-v10`). Bez toho by appka na ploše dál používala
    staré soubory.
 2. `git commit` a `git push`. GitHub Pages to asi za minutu nasadí.
 3. V appce se nová verze načte, až se vrátíš na seznam projektů. Uprostřed kreslení se

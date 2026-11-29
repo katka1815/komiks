@@ -34,13 +34,31 @@ async function tx(mode, fn) {
     t.onerror = t.onabort = () => rej(t.error);
   });
 }
-const dbAll = () => tx('readonly', s => s.getAll());
-const dbPut = p => tx('readwrite', s => s.put(p));
+// A page is stored as { j: objects without points as JSON, d: all points in one Float64Array }. IndexedDB copies
+// that as one block; plain arrays went number by number and froze drawing on long comics.
+// Objects are immutable, so a page with the same objects keeps its packed form. Older records hold plain arrays.
+let packs = [];
+function packPage(pg) {
+  const hit = packs.find(k => k.objs.length === pg.length && k.objs.every((o, i) => o === pg[i]));
+  if (hit) return hit;
+  const d = new Float64Array(pg.reduce((n, o) => n + o.p.length, 0));
+  let i = 0;
+  const j = JSON.stringify(pg.map(({ p, ...o }) => { d.set(p, i); i += p.length; return { ...o, n: p.length }; }));
+  return { objs: pg.slice(), v: { j, d } };
+}
+function unpackPage(pg) {
+  if (Array.isArray(pg)) return pg;
+  let i = 0;
+  return JSON.parse(pg.j).map(({ n, ...o }) => ({ ...o, p: Array.from(pg.d.subarray(i, i += n)) }));
+}
+const packProject = p => { packs = p.pages.map(packPage); return { ...p, pages: packs.map(k => k.v) }; };
+const dbAll = async () => (await tx('readonly', s => s.getAll())).map(p => ({ ...p, pages: p.pages.map(unpackPage) }));
+const dbPut = p => { const v = packProject(p); return tx('readwrite', s => s.put(v)); };
 const dbDel = id => tx('readwrite', s => s.delete(id));
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
 
 let saveT;
-const save = () => { clearTimeout(saveT); saveT = setTimeout(saveNow, 400); };
+const save = () => { clearTimeout(saveT); saveT = setTimeout(() => act ? save() : saveNow(), 1500); }; // never in the middle of a stroke
 async function saveNow() {
   clearTimeout(saveT);
   if (!P) return;
@@ -241,7 +259,7 @@ function fillEntry(o) {
   if (!f) {
     f = { img: new Image(), ok: false };
     f.ready = new Promise(res => {
-      f.img.onload = () => { f.ok = true; res(); if (P && !act) redraw(); };
+      f.img.onload = () => { f.ok = true; res(); if (act) stale = true; else if (P) redraw(); };
       f.img.onerror = res;
     });
     f.img.src = o.m;
@@ -318,26 +336,41 @@ function viewCtx(ctx) {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.setTransform(d * scale, 0, 0, d * scale, d * ox, d * oy);
 }
-function redraw() {
-  viewCtx(bctx);
+let stale = false, drawn = null, redrawF = 0, zoomT; // drawn = the view the base canvas was last drawn in
+function drawOnBase(objs) {
   bctx.save(); bctx.beginPath(); bctx.rect(0, 0, P.w, P.h); bctx.clip();
-  for (const o of P.pages[cur]) drawObj(bctx, o);
+  for (const o of objs) drawObj(bctx, o);
   bctx.restore();
 }
+function redraw() {
+  clearTimeout(zoomT); cancelAnimationFrame(redrawF); redrawF = 0; stale = false;
+  drawn = { scale, ox, oy }; base.style.transform = '';
+  viewCtx(bctx);
+  drawOnBase(P.pages[cur]);
+}
+const redrawSoon = () => { redrawF ||= requestAnimationFrame(() => { redrawF = 0; if (P) redraw(); }); };
 function showLive(o) { viewCtx(lctx); if (o) drawObj(lctx, o); drawSel(lctx); }
 
 const stage = $('#stage');
-let fitScale = 1, ox = 0, oy = 0;
-function applyView() {
+let fitScale = 1, ox = 0, oy = 0, needFit = false, gestured = false;
+function applyView(moving) {
   Object.assign($('#paper').style, { left: ox + 'px', top: oy + 'px', width: P.w * scale + 'px', height: P.h * scale + 'px' });
-  redraw(); styleText(); sizeDot?.();
+  if (moving) { // during a gesture only shift the finished picture, redraw sharply once the fingers pause or lift
+    const k = scale / drawn.scale;
+    base.style.transform = `translate(${ox - drawn.ox * k}px, ${oy - drawn.oy * k}px) scale(${k})`;
+    clearTimeout(zoomT); zoomT = setTimeout(() => { if (P) redraw(); }, 120);
+  } else redraw();
+  styleText(); sizeDot?.();
   if (!act) showLive(null);
 }
 function fit() {
   if (!P) return;
+  if (act) { needFit = true; return; } // resizing would wipe the stroke being drawn
+  needFit = false;
   const W = stage.clientWidth, H = stage.clientHeight, d = devicePixelRatio || 1;
   if (W <= 0 || H <= 0) return;
-  for (const c of [base, live]) { c.width = Math.round(W * d); c.height = Math.round(H * d); }
+  const cw = Math.round(W * d), ch = Math.round(H * d);
+  for (const c of [base, live]) if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
   fitScale = scale = Math.min((W - 24) / P.w, (H - 24) / P.h);
   ox = (W - P.w * scale) / 2; oy = (H - P.h * scale) / 2;
   applyView();
@@ -363,11 +396,13 @@ function gestureMove(e) {
   const W = stage.clientWidth, H = stage.clientHeight;
   ox = Math.min(W / 2, Math.max(W / 2 - P.w * scale, ox));
   oy = Math.min(H / 2, Math.max(H / 2 - P.h * scale, oy));
-  applyView();
+  gestured = true;
+  applyView(true);
 }
 function cancelAct() {
   if (pending) { P.pages = pending.pages; cur = pending.cur; pending = null; }
   act = null; sel = null; showLive(null); redraw();
+  if (needFit) fit();
 }
 
 // ---------- hit testing ----------
@@ -413,11 +448,14 @@ function snapLine(x0, y0, x, y) {
 // ---------- history: snapshots share immutable objects, so they are cheap ----------
 const snap = () => ({ pages: P.pages.map(p => p.slice()), cur });
 const begin = () => { pending = snap(); };
-function end(changed) {
+function end(changed, added) {
   if (changed) { undo.push(pending); if (undo.length > 200) undo.shift(); redo = []; save(); }
-  pending = null; redraw(); updateUI();
+  pending = null;
+  if (added && !stale) drawOnBase([added]); else redraw();
+  updateUI();
 }
 const commit = fn => { begin(); fn(); end(true); };
+const add = o => { begin(); P.pages[cur].push(o); end(true, o); }; // a new top object: draw just that one, not the whole page
 function restore(s) { sel = null; P.pages = s.pages; cur = s.cur; save(); redraw(); updateUI(); showLive(null); }
 $('#undo').onclick = () => { finishText(true); if (act || !undo.length) return; redo.push(snap()); restore(undo.pop()); };
 $('#redo').onclick = () => { finishText(true); if (act || !redo.length) return; undo.push(snap()); restore(redo.pop()); };
@@ -609,7 +647,7 @@ function selectMove(x, y) {
   a.changed = true;
   sel.idx.forEach((i, k) => { P.pages[cur][i] = transformObj(a.orig[k], fn, sc, th); });
   sel.f = f;
-  redraw(); showLive(null);
+  redrawSoon(); showLive(null);
 }
 
 // ---------- pointer input ----------
@@ -626,9 +664,10 @@ live.addEventListener('pointerdown', e => {
   }
   if (textEdit) { finishText(true); return; }
   if (act) return;
+  if (base.style.transform) redraw(); // a zoom is still waiting for its sharp redraw
   live.setPointerCapture(e.pointerId);
   const r = live.getBoundingClientRect(), [x, y] = pos(e, r), t = st.tool;
-  act = { id: e.pointerId, touch: e.pointerType === 'touch', t, r, x0: x, y0: y, sm: 1.2 / scale };
+  act = { id: e.pointerId, touch: e.pointerType === 'touch', t, r, x0: x, y0: y, sm: 1.2 / scale, n: 0 };
   if (t === 'pen') act.o = { t, c: st.color, w: st.width, p: [x, y] };
   else if (t === 'line' || t === 'rect') act.o = { t, c: st.color, w: st.width, p: [x, y, x, y] };
   else if (t === 'select') {
@@ -644,6 +683,13 @@ live.addEventListener('pointerdown', e => {
   else if (t === 'erase') { begin(); erase(x, y); }
   move(e);
 });
+// draw only the part of the stroke that came since the last call, so a long stroke costs the same as a short one
+function inkNew(ctx) {
+  const p = act.o.p;
+  if (p.length === act.n) return;
+  drawShape(ctx, { ...act.o, p: p.slice(Math.max(0, act.n - 2)) });
+  act.n = p.length;
+}
 function move(e) {
   const evs = e.getCoalescedEvents?.() || [];
   for (const ev of evs.length ? evs : [e]) {
@@ -659,25 +705,27 @@ function move(e) {
   else if (act.t === 'select') return selectMove(x, y);
   if (act.o?.t === 'erase') {
     // erase straight on the base canvas for instant feedback, show the eraser size as a ring
-    drawObj(bctx, act.o);
+    inkNew(bctx);
     viewCtx(lctx); lctx.lineWidth = 1 / scale; lctx.strokeStyle = '#888';
     lctx.beginPath(); lctx.arc(x, y, act.o.w / 2, 0, 2 * Math.PI); lctx.stroke();
-  } else showLive(act.t === 'pen' ? { ...act.o, p: smooth(act.o.p, act.sm) } : act.o);
+  } else if (act.t === 'pen') inkNew(lctx); // the raw line; the gentle smoothing (about 1 px) comes on lift
+  else showLive(act.o);
 }
 live.addEventListener('pointermove', e => {
   if (touches.has(e.pointerId) && !(act && act.id === e.pointerId)) return gestureMove(e);
   if (act && e.pointerId === act.id) move(e);
 });
 function up(e) {
-  if (touches.delete(e.pointerId) && !touches.size && scale <= fitScale * 1.02) fit();
+  if (touches.delete(e.pointerId) && !touches.size && gestured) { gestured = false; if (scale <= fitScale * 1.02) fit(); } // a resting palm alone changes nothing
   if (!act || e.pointerId !== act.id) return;
-  const a = act; act = null; showLive(null);
+  const a = act; act = null;
+  if (a.t !== 'pen') showLive(null);
   const p = a.o?.p;
   if (a.o?.t === 'erase') commit(() => { P.pages[cur] = applyErase(P.pages[cur], a.o); });
-  else if (a.t === 'pen') commit(() => P.pages[cur].push({ ...a.o, p: smooth(a.o.p, a.sm) }));
-  else if (a.t === 'line' && Math.hypot(p[2] - p[0], p[3] - p[1]) > 0.5) commit(() => P.pages[cur].push(a.o));
+  else if (a.t === 'pen') { add({ ...a.o, p: smooth(a.o.p, a.sm) }); showLive(null); }
+  else if (a.t === 'line' && Math.hypot(p[2] - p[0], p[3] - p[1]) > 0.5) add(a.o);
   else if (a.t === 'rect' && Math.abs(p[2] - p[0]) > 0.5 && Math.abs(p[3] - p[1]) > 0.5)
-    commit(() => P.pages[cur].push({ ...a.o, p: [Math.min(p[0], p[2]), Math.min(p[1], p[3]), Math.max(p[0], p[2]), Math.max(p[1], p[3])] }));
+    add({ ...a.o, p: [Math.min(p[0], p[2]), Math.min(p[1], p[3]), Math.max(p[0], p[2]), Math.max(p[1], p[3])] });
   else if (a.t === 'select' && a.mode === 'lasso') {
     const idx = a.lasso.length >= 6 ? lassoSelect(a.lasso) : [];
     sel = idx.length ? { idx, f: selFrame(idx) } : null;
@@ -686,6 +734,7 @@ function up(e) {
   else if (a.t === 'select' || a.t === 'erase') { end(!!a.changed); showLive(null); }
   else if (a.t === 'text' && e.type === 'pointerup') openText(a.x0, a.y0);
   else if (a.t === 'fill' && e.type === 'pointerup') bucket(a.x0, a.y0);
+  if (needFit) fit();
 }
 live.addEventListener('pointerup', up);
 live.addEventListener('pointercancel', up);

@@ -2,6 +2,26 @@
 
 Nejnovější nahoře. Ke každé změně: co, proč a co zůstává otevřené.
 
+## 2026-11-29: Čára vidět hned při kreslení, rychlejší kreslení a ukládání (`komiks-v10`)
+
+Katka na iPadu viděla čáru až po zvednutí Pencilu a appka se zasekávala. Měřeno v Chromu se 4× zpomaleným
+procesorem, 1500 tahů na stránce, 10 stran:
+
+- **Rozdělaný tah** se při každém pohybu celý znovu vyhlazoval a kreslil (5 až 23 ms na pohyb, s délkou
+  tahu rostlo). Teď se dokreslí jen nový kousek (asi 1 ms). Náhled je proto nevyhlazený, po zvednutí se
+  čára posune asi o 1 px.
+- **Po zvednutí** se překreslovala celá stránka. Teď se nový tah jen přidá (běžné písmeno 2 až 5 ms).
+- **Zvednutí dlaně** volalo `fit()`, který smazal rozdělanou čáru. Teď samotná dlaň nic nedělá
+  a změna velikosti počká na konec tahu.
+- **Ukládání** kopírovalo celý komiks 0,4 s po každém tahu a na 3,3 s zablokovalo kreslení. Body se teď
+  ukládají zabalené po stránkách (0,37 s) a až po 1,5 s klidu. Samostatné uložení každé stránky by bylo
+  rychlejší, ale chtělo by převod databáze. Cena: při pádu appky se může ztratit až 1,5 s práce.
+- **Starší verze appky nové záznamy nepřečte**, návrat na v9 by tedy chtěl převod nebo obnovu ze zálohy.
+  Formát zálohy `.json` se nezměnil.
+- Zoom prsty a tažení výběru už nepřekreslují celou stránku při každém pohybu.
+
+Zůstává otevřené: neověřeno na skutečném iPadu. Guma a Zpět pořád překreslují celou stránku.
+
 ## 2026-11-24: Posun jen dvěma prsty, Výběr místo Posunu, ostré obraty (`komiks-v9`)
 
 - **Jen dva prsty hýbou stránkou.** Se zapnutým „Jen Pencil“ dřív posouval i jeden prst,
