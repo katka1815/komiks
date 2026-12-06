@@ -2,6 +2,25 @@
 
 Nejnovější nahoře. Ke každé změně: co, proč a co zůstává otevřené.
 
+## 2026-11-29: Mřížka na psaní (`komiks-v11`)
+
+- Katka chtěla mřížku s nastavitelnou šířkou sloupců a řádků, aby psala podobně velkým písmem.
+- Je to SVG pod plátny, ne kresba: nejde do exportu, náhledů ani záloh a guma s kyblíkem ji nevidí.
+  CSS pozadí nešlo použít, prohlížeče zaokrouhlují dlaždice na pixely a linky by při zoomu ujížděly.
+- Barva mřížky se dá vybrat (systémový výběr barvy), aby se nepletla s kresbou.
+- Nastavení je společné pro všechny projekty. Přichytávání k mřížce a její posun appka nemá.
+
+## 2026-11-29: Nástroj Psaní (`komiks-v11`)
+
+- Katka: kreslení dobře následuje tahy, písmo je kostrbaté. Pero zůstalo beze změny, přibylo **Psaní**.
+- **Příčina v testu:** souřadnice zaokrouhlené na celé pixely a řídké body rychlého psaní. U řídkých bodů
+  vyhlazení pera nedělalo nic, protože v jeho okně není žádný další bod.
+- Kostrbatost vymyšlených tvarů velkých jako 5mm písmo proti peru: smyčky 2,3 až 2,9× menší, oblouky
+  asi 1,7× menší, ostré „vvv“ 1,2 až 1,4× menší. Průměrná odchylka od ideální čáry vychází podobně
+  (nejvýš o 0,03 px horší), u řídkých smyček je skoro třikrát menší.
+- Nastavení síly appka nemá, dají se změnit `WRITE_SIGMA` a `WRITE_CORNER`.
+- Zůstává otevřené: skutečný rukopis na iPadu.
+
 ## 2026-11-29: Čára vidět hned při kreslení, rychlejší kreslení a ukládání (`komiks-v10`)
 
 Katka na iPadu viděla čáru až po zvednutí Pencilu a appka se zasekávala. Měřeno v Chromu se 4× zpomaleným

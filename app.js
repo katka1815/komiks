@@ -509,7 +509,7 @@ function bucket(x, y) {
 // Very gentle smoothing against Pencil jitter. The stroke is split where it turns back (180° ± 10°,
 // e.g. hatching to colour an area) so those tips stay sharp and in place; only the runs between are smoothed.
 const CORNER = 168 * Math.PI / 180; // 180° ± 10°, with a little slack for measuring on discrete points
-function smooth(p, sigma) {
+function smooth(p, sigma, corner = CORNER, run1 = smoothRun) {
   const n = p.length / 2;
   if (n < 3) return p;
   const L = [0];
@@ -526,13 +526,13 @@ function smooth(p, sigma) {
     const ax = p[2 * i] - p[2 * b], ay = p[2 * i + 1] - p[2 * b + 1], bx = p[2 * f] - p[2 * i], by = p[2 * f + 1] - p[2 * i + 1];
     const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
     const t = la && lb ? Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb)))) : 0;
-    if (t >= CORNER) { if (run < 0) run = i; }
+    if (t >= corner) { if (run < 0) run = i; }
     else if (run >= 0) { cuts.push(tipOf(run, i - 1)); run = -1; }
   }
   if (run >= 0) cuts.push(tipOf(run, n - 2));
   cuts.push(n - 1);
   const out = [p[0], p[1]];
-  for (let k = 0; k < cuts.length - 1; k++) out.push(...smoothRun(p.slice(2 * cuts[k], 2 * cuts[k + 1] + 2), sigma).slice(2));
+  for (let k = 0; k < cuts.length - 1; k++) for (const v of run1(p.slice(2 * cuts[k], 2 * cuts[k + 1] + 2), sigma).slice(2)) out.push(v);
   return out;
 }
 // Gaussian average along one run over ~1 screen px; the window shrinks towards the ends, so the ends stay put
@@ -552,6 +552,27 @@ function smoothRun(p, sigma) {
   out.push(p[2 * n - 2], p[2 * n - 1]);
   return out;
 }
+
+// Writing: letters are small, so whole-pixel input and sparse points of fast strokes show as wobble.
+// Fill in points along a curve (Catmull-Rom) every screen px, then smooth more than the pen does, keeping
+// the tips of v, k, M (WRITE_CORNER). 2S - S² gives back what plain averaging would shrink from small loops.
+const WRITE_SIGMA = 2.2, WRITE_CORNER = 140 * Math.PI / 180; // sigma in screen px
+function densify(p, step) {
+  const n = p.length / 2, out = [p[0], p[1]], at = (i, k) => p[2 * Math.max(0, Math.min(n - 1, i)) + k];
+  for (let i = 0; i < n - 1; i++) {
+    const m = Math.max(1, Math.ceil(Math.hypot(at(i + 1, 0) - at(i, 0), at(i + 1, 1) - at(i, 1)) / step));
+    for (let q = 1; q <= m; q++) for (let k = 0; k < 2; k++) {
+      const t = q / m, a = at(i - 1, k), b = at(i, k), c = at(i + 1, k), d = at(i + 2, k);
+      out.push(b + t / 2 * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))));
+    }
+  }
+  return out;
+}
+function writeRun(p, sigma) {
+  const q = smoothRun(p, sigma), r = smoothRun(q, sigma);
+  return q.map((v, i) => 2 * v - r[i]);
+}
+const smoothWriting = (p, px) => smooth(densify(p, px), WRITE_SIGMA * px, WRITE_CORNER, writeRun); // px = mm per screen px
 
 // ---------- selection: lasso or tap, then move / scale / rotate ----------
 let sel = null; // { idx: indices on the current page, f: frame { cx, cy, w, h, a } }
@@ -668,7 +689,7 @@ live.addEventListener('pointerdown', e => {
   live.setPointerCapture(e.pointerId);
   const r = live.getBoundingClientRect(), [x, y] = pos(e, r), t = st.tool;
   act = { id: e.pointerId, touch: e.pointerType === 'touch', t, r, x0: x, y0: y, sm: 1.2 / scale, n: 0 };
-  if (t === 'pen') act.o = { t, c: st.color, w: st.width, p: [x, y] };
+  if (t === 'pen' || t === 'write') act.o = { t: 'pen', c: st.color, w: st.width, p: [x, y] };
   else if (t === 'line' || t === 'rect') act.o = { t, c: st.color, w: st.width, p: [x, y, x, y] };
   else if (t === 'select') {
     let h = selHandle(x, y);
@@ -690,11 +711,21 @@ function inkNew(ctx) {
   drawShape(ctx, { ...act.o, p: p.slice(Math.max(0, act.n - 2)) });
   act.n = p.length;
 }
+// writing is previewed already smoothed, at most once per frame
+let writeF = 0;
+function showWriting() {
+  writeF = 0;
+  if (act?.t !== 'write') return;
+  // shortcut: past 300 points the rest of the stroke previews raw, smooth only its tail if such long strokes matter
+  if (act.o.p.length > 600) return inkNew(lctx);
+  act.n = act.o.p.length;
+  showLive({ ...act.o, p: smoothWriting(act.o.p, 1 / scale) });
+}
 function move(e) {
   const evs = e.getCoalescedEvents?.() || [];
   for (const ev of evs.length ? evs : [e]) {
     const [x, y] = pos(ev, act.r);
-    if (act.t === 'pen' || act.o?.t === 'erase') {
+    if (act.o?.t === 'pen' || act.o?.t === 'erase') {
       const p = act.o.p;
       if (Math.hypot(x - p[p.length - 2], y - p[p.length - 1]) >= 0.5 / scale) p.push(x, y); // half a screen px
     } else if (act.t === 'erase') erase(x, y);
@@ -708,7 +739,8 @@ function move(e) {
     inkNew(bctx);
     viewCtx(lctx); lctx.lineWidth = 1 / scale; lctx.strokeStyle = '#888';
     lctx.beginPath(); lctx.arc(x, y, act.o.w / 2, 0, 2 * Math.PI); lctx.stroke();
-  } else if (act.t === 'pen') inkNew(lctx); // the raw line; the gentle smoothing (about 1 px) comes on lift
+  } else if (act.t === 'write') writeF ||= requestAnimationFrame(showWriting);
+  else if (act.t === 'pen') inkNew(lctx); // the raw line; the gentle smoothing (about 1 px) comes on lift
   else showLive(act.o);
 }
 live.addEventListener('pointermove', e => {
@@ -719,10 +751,10 @@ function up(e) {
   if (touches.delete(e.pointerId) && !touches.size && gestured) { gestured = false; if (scale <= fitScale * 1.02) fit(); } // a resting palm alone changes nothing
   if (!act || e.pointerId !== act.id) return;
   const a = act; act = null;
-  if (a.t !== 'pen') showLive(null);
+  if (a.o?.t !== 'pen') showLive(null);
   const p = a.o?.p;
   if (a.o?.t === 'erase') commit(() => { P.pages[cur] = applyErase(P.pages[cur], a.o); });
-  else if (a.t === 'pen') { add({ ...a.o, p: smooth(a.o.p, a.sm) }); showLive(null); }
+  else if (a.o?.t === 'pen') { add({ ...a.o, p: a.t === 'write' ? smoothWriting(a.o.p, 1 / scale) : smooth(a.o.p, a.sm) }); showLive(null); }
   else if (a.t === 'line' && Math.hypot(p[2] - p[0], p[3] - p[1]) > 0.5) add(a.o);
   else if (a.t === 'rect' && Math.abs(p[2] - p[0]) > 0.5 && Math.abs(p[3] - p[1]) > 0.5)
     add({ ...a.o, p: [Math.min(p[0], p[2]), Math.min(p[1], p[3]), Math.max(p[0], p[2]), Math.max(p[1], p[3])] });
@@ -856,6 +888,26 @@ function setPencil(v) {
 }
 $('#pencil').onclick = () => setPencil(!st.pencilOnly);
 
+// ---------- writing grid: helper lines under the drawing, never exported ----------
+// SVG in mm, not a CSS background: browsers round background tiles to pixels, so the lines would drift on zoom
+const grid = { on: localStorage.getItem('gridOn') === '1', W: +localStorage.getItem('gridW') || 8, H: +localStorage.getItem('gridH') || 8, C: localStorage.getItem('gridC') || '#a9c8ea' };
+function showGrid() {
+  $('#grid').style.display = grid.on ? '' : 'none';
+  $('#gridbtn').classList.toggle('on', grid.on); $('#gridon').checked = grid.on;
+  $('#gridC').value = $('#grid path').style.stroke = grid.C;
+  for (const k of ['W', 'H']) { $('#grid' + k).value = grid[k]; $(`#grid${k}val`).textContent = String(grid[k]).replace('.', ',') + ' mm'; }
+  if (!P) return;
+  let d = '';
+  for (let x = grid.W; x < P.w; x += grid.W) d += `M${x} 0V${P.h}`;
+  for (let y = grid.H; y < P.h; y += grid.H) d += `M0 ${y}H${P.w}`;
+  $('#grid').setAttribute('viewBox', `0 0 ${P.w} ${P.h}`);
+  $('#grid path').setAttribute('d', d);
+}
+$('#gridbtn').onclick = e => { const b = $('#gridbox'); b.hidden = !b.hidden; e.currentTarget.setAttribute('aria-expanded', !b.hidden); };
+$('#gridon').onchange = e => { grid.on = e.target.checked; localStorage.setItem('gridOn', grid.on ? '1' : '0'); showGrid(); };
+$('#gridC').addEventListener('input', e => { grid.C = e.target.value; localStorage.setItem('gridC', grid.C); showGrid(); });
+for (const k of ['W', 'H']) $('#grid' + k).addEventListener('input', e => { grid[k] = +e.target.value; localStorage.setItem('grid' + k, grid[k]); showGrid(); });
+
 // ---------- pages ----------
 function updateUI() {
   $('#pageno').textContent = `${cur + 1} / ${P.pages.length}`;
@@ -882,7 +934,7 @@ function openProject(p) {
   if (p.v !== 4) { p.pages = p.pages.map(upgradePage); p.v = 4; save(); }
   $('#home').hidden = true; $('#editor').hidden = false;
   $('#title').textContent = p.name;
-  buildSizes(); updateUI(); fit();
+  buildSizes(); updateUI(); showGrid(); fit();
 }
 async function showHome() {
   finishText(true);

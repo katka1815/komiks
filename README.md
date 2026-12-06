@@ -28,6 +28,8 @@ Duplikovat a Smazat. Všechno se ukládá samo.
   zmizelo chvění. Konce tahu zůstanou přesně tam, kde jsi začala a skončila. Kde se tah
   vrací zpátky (otočka o 180° ± 10°, třeba při vybarvování čárami tam a zpátky), zůstane
   špička ostrá a na místě.
+- **Psaní:** na rukopis. Kreslí jako pero, ale písmo víc uhladí (už při psaní). Špičky písmen
+  zůstanou ostré. Tloušťku a barvu má společnou s perem.
 - **Čára:** rovná čára z bodu A do B. Do 5° od vodorovné nebo svislé se srovná.
 - **Obdélník:** na rámečky panelů.
 - **Text:** ťukni na místo, napiš text a dej OK. Ťuknutím na existující text ho upravíš.
@@ -51,6 +53,9 @@ Duplikovat a Smazat. Všechno se ukládá samo.
 
 **Horní lišta:** zpět/znovu (funguje pro všechny akce včetně práce se stránkami), přepínání
 stránek a „2 / 5“, přidat, duplikovat a smazat stránku, přepínač **Jen Pencil** a Export.
+
+**Mřížka** (ikona mřížky v horní liště): otevře panel, kde mřížku zapneš, vybereš její barvu a posuvníky nastavíš šířku sloupce
+a výšku řádku (2 až 50 mm). Je jen na pomoc při psaní, v exportu není. Druhým ťuknutím na ikonu se panel zavře.
 
 **Jen Pencil** (výchozí): prst nikdy nekreslí, takže dlaň na displeji nevadí. Když je
 vypnuté, kreslí i prst.
@@ -158,6 +163,9 @@ objekt  { t: 'pen' | 'line' | 'rect', c: barva, w: tloušťka, p: [x, y, x, y…
   ve špičkách rozdělí a každý kus se vyhladí zvlášť. U konců kusu se okno zmenšuje, takže
   začátek, konec i špičky se nepohnou. Body se zaznamenávají po půl pixelu obrazovky, takže kreslení při velkém zoomu
   není hranaté. Živý náhled ukazuje nevyhlazenou čáru, vyhladí se až po zvednutí Pencilu.
+- **Psaní** (`smoothWriting`): doplní body po křivce (Catmull-Rom) po 1 px obrazovky a vyhladí je se
+  šířkou 2,2 px. Vzorec 2S − S² vrací, oč by průměr zmenšil smyčky. Ostré zůstanou obraty od 140°.
+  Náhled je vyhlazený do 300 bodů tahu, delší tah se dokresluje nevyhlazený. Uloží se jako běžný `pen`.
 - **Kyblík** (`bucket`): stránka bez ostatních výplní se vykreslí do pomocného plátna
   v 6 px/mm (asi 150 DPI). Z místa ťuknutí se vyplní všechny sousední pixely, které nejsou
   čára. Výplň se pak o 2 px rozšíří pod okolní čáry, aby u kraje nezůstal bílý lem.
@@ -165,6 +173,7 @@ objekt  { t: 'pen' | 'line' | 'rect', c: barva, w: tloušťka, p: [x, y, x, y…
   ostatní výplně, ale pod všechno ostatní. Obrázky výplní se dekódují jednou a pamatují se
   (`fillCache`). Export a náhledy na ně počkají (`fillsReady`). Zásah posunem a gumou
   „Celé tahy“ se pozná podle průhlednosti masky.
+- **Mřížka** (`showGrid`): SVG v mm uvnitř `#paper`, tedy pod plátny. Nastavení je v `localStorage`.
 - **Export:** každá stránka se vykreslí do pomocného plátna v 200 DPI. Když by měla víc
   než 15 Mpx (limit iOS Safari je asi 16,7 Mpx), DPI se sníží. Plátno se hned uvolní
   (`width = 0`). JPEG obrázky jdou do `pdf.js` jako Bloby, takže ani 25 stran nezahltí
@@ -211,7 +220,7 @@ tlačítkem „Sdílet soubor“. Opravdové sdílení se dá vyzkoušet jen na 
 
 ## Nasazení nové verze
 
-1. V `sw.js` zvyš `VERSION` (teď `komiks-v10`). Bez toho by appka na ploše dál používala
+1. V `sw.js` zvyš `VERSION` (teď `komiks-v11`). Bez toho by appka na ploše dál používala
    staré soubory.
 2. `git commit` a `git push`. GitHub Pages to asi za minutu nasadí.
 3. V appce se nová verze načte, až se vrátíš na seznam projektů. Uprostřed kreslení se
