@@ -46,7 +46,7 @@ h1 { margin: 0; font-size: 28px; }
 @media (max-width: 800px) { .bar { gap: 2px; padding: 6px 4px; } .bar button { padding: 0 8px; } #pageno { min-width: 48px; } }
 .main { flex: 1; display: flex; min-height: 0; }
 .side { width: 118px; padding: 8px; background: #fff; border-right: 1px solid #e2e2dc; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
-.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
 .grid button { padding: 0; }
 #tools button { flex-direction: column; height: 54px; gap: 0; }
 #tools b { font-size: 22px; font-weight: 400; line-height: 1.1; }
@@ -54,7 +54,18 @@ h1 { margin: 0; font-size: 28px; }
 #sizes .mode { font-size: 12px; line-height: 1.1; }
 #sizes [data-clip] { grid-column: 1 / -1; height: 40px; font-size: 14px; }
 #sizes .opacity { grid-column: 1 / -1; font-size: 13px; }
-#sizes .opacity input { width: 100%; margin: 6px 0; touch-action: none; }
+#sizes .opacity input { display: block; min-width: 0; width: 100%; margin: 6px 0; touch-action: none; }
+#sizes .flip { font-size: 20px; }
+#sizes .wide, #sizes .label { grid-column: 1 / -1; }
+#sizes .label { font-size: 13px; }
+.pick { display: flex; align-items: center; justify-content: center; background: #fff; }
+.pick.on { background: #222; color: #fff; }
+#pages { width: min(900px, 96vw); }
+#pagelist { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; max-height: 70vh; overflow: auto; -webkit-overflow-scrolling: touch; padding: 4px; }
+.pg { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.pg canvas { box-shadow: 0 1px 4px #0003; cursor: pointer; }
+.pg.cur canvas { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+.pgrow { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
 .slider { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .dotbox { height: 44px; display: flex; align-items: center; justify-content: center; }
 .slider .val { font-size: 13px; font-variant-numeric: tabular-nums; }

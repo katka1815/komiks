@@ -2,6 +2,33 @@
 
 Nejnovější nahoře. Ke každé změně: co, proč a co zůstává otevřené.
 
+## 2026-12-07: Tlak Pencilu, přehled stránek, panely, kapátko, zrcadlení, duplikace, průhledné pero (`komiks-v14`)
+
+- Katka vybrala z návrhu funkcí všechno kromě bublin, elipsy a vkládání obrázků.
+- **Tlak Pencilu** (vypínač u Pera, výchozí zapnuto): `q` = násobek tloušťky pro každý bod, 0,3 + 1,4 × tlak.
+  Psaní tlak nemá (rukopis má zůstat stejnoměrný). Prst a myš tlak nemají.
+  - První verze kreslila obrys jako sjednocení koleček a lichoběžníků v jednom `fill()`. Na plné stránce to trvalo
+    3 s místo 4 ms. Teď se tah kreslí po úsecích s podobnou tloušťkou jako obyčejné čáry, přibližně 3× pomaleji
+    než bez tlaku (měřeno s vynuceným dokreslením na GPU: 120 ms proti 350 ms na 400 dlouhých tazích).
+  - Katce jsem předem slíbila asi dvojnásobek, skutečnost je zhruba trojnásobek.
+  - Průhledný tah s tlakem jde přes `scratch` (jinak by se úseky ztmavily), a to je asi 10× pomalejší.
+    Proto průhledné pero tlak nezapisuje.
+- **Průhledné pero:** posuvník Průhlednost u Pera, Psaní, Čáry a Obdélníku. Náhled při kreslení je
+  průhledný přes CSS `opacity` plátna `live`, objekt dostane `op` až po zvednutí pera.
+- **Přehled stránek:** ťuknutí na „2 / 5“. Náhledy, přechod na stránku a šipky pro posun stránky.
+  Posun je jeden krok Zpět. Táhnout náhledy appka neumí, na iPadu jsou šipky spolehlivější.
+- **Panely na stránku** (u Obdélníku): šest rozvržení s okrajem 10 mm a mezerou 5 mm. Vznikají obyčejné
+  obdélníky, aby šly dál upravovat, bez nového typu objektu.
+- **Kapátko:** barva pixelu z plátna `base`, smíchaná s bílým papírem (gumou vymazaná místa jsou průhledná).
+- **Zrcadlení výběru** (⇆ ⇅): body se převrátí kolem středu rámečku. Výplni se převrátí maska (nové PNG)
+  a úhel změní znaménko. Text zůstane čitelný, převrátí se jen jeho umístění.
+- **Duplikovat výběr:** kopie o 5 mm vpravo dolů, hned vybraná.
+- **Oprava:** od v13 (průhlednost výběru) spadlo otevření dalšího projektu, když v předchozím zůstal výběr
+  (`selBtns` četl neexistující objekt). `openProject` teď výběr ruší.
+- **Oprava:** kousky po gumě a otočený obdélník ztrácely průhlednost (`op`). Teď ji drží.
+- Import zálohy teď kontroluje i `q` a `op`.
+- Postranní lišta: sloupce mřížky jsou `minmax(0, 1fr)`, jinak posuvník roztahoval lištu.
+
 ## 2026-12-07: Barva a průhlednost výběru (`komiks-v13`)
 
 - Když je ve Výběru něco vybrané, klepnutí na barvu přebarví všechno vybrané, včetně textu a kyblíku.

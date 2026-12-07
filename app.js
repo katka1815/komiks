@@ -14,7 +14,11 @@ const st = {
   tool: 'pen', color: '#000000', textSize: 6,
   width: +localStorage.getItem('width') || 0.7, eraseWidth: +localStorage.getItem('eraseWidth') || 5,
   eraseMode: localStorage.getItem('eraseMode') || 'part', pencilOnly: localStorage.getItem('pencilOnly') !== '0',
+  pressure: localStorage.getItem('pressure') !== '0', op: +localStorage.getItem('penOp') || 1, pick: false,
 };
+// Pencil pressure: o.q holds a width factor per point (pen strokes and their eraser pieces only)
+const Q_MIN = 0.3, Q_MAX = 1.6, qOf = pr => Math.min(Q_MAX, Math.max(Q_MIN, Q_MIN + 1.4 * pr)); // normal pressure ~0.5 = the set width
+const wMax = o => o.q ? o.w * Math.max(...o.q) : o.w || 0;
 let P = null, cur = 0, undo = [], redo = [], pending = null, scale = 1, act = null, textEdit = null, needReload = false;
 const base = $('#base'), live = $('#live'), bctx = base.getContext('2d'), lctx = live.getContext('2d');
 const mctx = document.createElement('canvas').getContext('2d'), ta = $('#ta');
@@ -96,10 +100,10 @@ const scratch = document.createElement('canvas');
 // o.op = opacity 0..1, missing means fully opaque
 function drawObj(ctx, o) {
   if (!(o.op < 1)) return drawObj1(ctx, o);
-  ctx.save(); ctx.globalAlpha = o.op; drawObj1(ctx, o); ctx.restore();
+  ctx.save(); ctx.globalAlpha = o.op; drawObj1(ctx, o, !!o.q); ctx.restore();
 }
-function drawObj1(ctx, o) {
-  if (!o.x?.length) return drawShape(ctx, o);
+function drawObj1(ctx, o, alone) { // alone: draw on the scratch layer first, also without eraser holes
+  if (!o.x?.length && !alone) return drawShape(ctx, o);
   const W = ctx.canvas.width, H = ctx.canvas.height, m = ctx.getTransform(), b = bbox(o);
   const x0 = Math.max(0, Math.floor(m.a * b[0] + m.e)), y0 = Math.max(0, Math.floor(m.d * b[1] + m.f));
   const x1 = Math.min(W, Math.ceil(m.a * b[2] + m.e)), y1 = Math.min(H, Math.ceil(m.d * b[3] + m.f));
@@ -109,7 +113,7 @@ function drawObj1(ctx, o) {
   s.setTransform(1, 0, 0, 1, 0, 0); s.clearRect(x0, y0, x1 - x0, y1 - y0);
   s.setTransform(m);
   drawShape(s, o);
-  for (const e of o.x) drawShape(s, e);
+  for (const e of o.x || []) drawShape(s, e);
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(scratch, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
   ctx.restore();
@@ -121,7 +125,7 @@ function bbox(o) {
     const [x0, y0, x1, y1] = o.p, hw = (x1 - x0) / 2, hh = (y1 - y0) / 2;
     return boxOf(rotPts([[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]], x0 + hw, y0 + hh, o.a));
   }
-  const xs = o.p.filter((_, i) => i % 2 === 0), ys = o.p.filter((_, i) => i % 2), r = o.w / 2 + 1;
+  const xs = o.p.filter((_, i) => i % 2 === 0), ys = o.p.filter((_, i) => i % 2), r = (o.q ? o.w * Q_MAX : o.w) / 2 + 1;
   return [Math.min(...xs) - r, Math.min(...ys) - r, Math.max(...xs) + r, Math.max(...ys) + r];
 }
 const boxesMeet = (a, b) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
@@ -136,7 +140,7 @@ function touches_(o, e) {
   const r = e.w / 2;
   if (!boxesMeet(bbox(o), bbox({ p: e.p, w: e.w }))) return false;
   const ep = e.p.length === 2 ? [...e.p, ...e.p] : e.p;
-  let pts = o.p, lim = r + (o.w || 0) / 2;
+  let pts = o.p, lim = r + wMax(o) / 2;
   if (o.t === 'text' || o.t === 'fill') {
     const [x0, y0, x1, y1] = bbox(o);
     for (let i = 0; i < ep.length; i += 2) if (ep[i] >= x0 && ep[i] <= x1 && ep[i + 1] >= y0 && ep[i + 1] <= y1) return true;
@@ -151,24 +155,25 @@ function touches_(o, e) {
 
 // ---------- partial eraser: split shapes, keep a pixel cut only where the eraser merely grazes ----------
 // Points along the path exactly as drawShape draws it: fine steps near the eraser (box eb), coarse elsewhere.
+// With o.q the width factors come along in out.q, one per point.
 function centerline(o, eb, fine) {
-  const p = o.p, out = [p[0], p[1]];
+  const p = o.p, out = [p[0], p[1]], q = o.q, qs = out.q = q && [q[0]];
   const near = (ax, ay, bx, by) => boxesMeet([Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)], eb);
-  const lin = (ax, ay, bx, by) => {
+  const lin = (ax, ay, bx, by, qa, qb) => {
     const n = near(ax, ay, bx, by) ? Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / fine)) : 1;
-    for (let k = 1; k <= n; k++) out.push(ax + (bx - ax) * k / n, ay + (by - ay) * k / n);
+    for (let k = 1; k <= n; k++) { out.push(ax + (bx - ax) * k / n, ay + (by - ay) * k / n); qs?.push(qa + (qb - qa) * k / n); }
   };
   if (o.t === 'rect') { lin(p[0], p[1], p[2], p[1]); lin(p[2], p[1], p[2], p[3]); lin(p[2], p[3], p[0], p[3]); lin(p[0], p[3], p[0], p[1]); return out; }
-  if (o.t !== 'pen') { for (let i = 2; i < p.length; i += 2) lin(p[i - 2], p[i - 1], p[i], p[i + 1]); return out; }
-  let x = p[0], y = p[1];
+  if (o.t !== 'pen') { for (let i = 2; i < p.length; i += 2) lin(p[i - 2], p[i - 1], p[i], p[i + 1], q?.[i / 2 - 1], q?.[i / 2]); return out; }
+  let x = p[0], y = p[1], qx = q?.[0];
   for (let i = 2; i < p.length - 2; i += 2) {
-    const cx = p[i], cy = p[i + 1], ex = (p[i] + p[i + 2]) / 2, ey = (p[i + 1] + p[i + 3]) / 2;
+    const cx = p[i], cy = p[i + 1], ex = (p[i] + p[i + 2]) / 2, ey = (p[i + 1] + p[i + 3]) / 2, qe = q && (q[i / 2] + q[i / 2 + 1]) / 2;
     const len = Math.hypot(cx - x, cy - y) + Math.hypot(ex - cx, ey - cy);
     const n = Math.max(1, Math.ceil(len / (near(Math.min(x, cx, ex), Math.min(y, cy, ey), Math.max(x, cx, ex), Math.max(y, cy, ey)) ? fine : 0.3)));
-    for (let k = 1; k <= n; k++) { const t = k / n, u = 1 - t; out.push(u * u * x + 2 * u * t * cx + t * t * ex, u * u * y + 2 * u * t * cy + t * t * ey); }
-    x = ex; y = ey;
+    for (let k = 1; k <= n; k++) { const t = k / n, u = 1 - t; out.push(u * u * x + 2 * u * t * cx + t * t * ex, u * u * y + 2 * u * t * cy + t * t * ey); qs?.push(qx + (qe - qx) * t); }
+    x = ex; y = ey; qx = qe;
   }
-  if (p.length >= 4) lin(x, y, p[p.length - 2], p[p.length - 1]);
+  if (p.length >= 4) lin(x, y, p[p.length - 2], p[p.length - 1], qx, q?.[q.length - 1]);
   return out;
 }
 function pathDist(x, y, p) {
@@ -181,9 +186,11 @@ function eraseFrom(o, e) {
   if (o.t === 'erase' || !touches_(o, e)) return [o];
   const withCut = () => [{ ...o, x: [...(o.x || []), e] }];
   // text can't be split; an eraser thinner than the line would leave a pinched gap between two round caps
-  if (o.t === 'text' || o.t === 'fill' || e.w < o.w) return withCut();
-  const r = e.w / 2, h = o.w / 2, eb = bbox({ p: e.p, w: e.w + o.w });
-  const s = centerline(o, eb, Math.min(0.3, Math.max(0.02, Math.min(e.w, o.w) / 3))), n = s.length / 2;
+  if (o.t === 'text' || o.t === 'fill') return withCut();
+  const ow = wMax(o);
+  if (e.w < ow) return withCut();
+  const r = e.w / 2, h = ow / 2, eb = bbox({ p: e.p, w: e.w + ow });
+  const s = centerline(o, eb, Math.min(0.3, Math.max(0.02, Math.min(e.w, ow) / 3))), n = s.length / 2;
   const full = [], touched = [];
   for (let i = 0; i < n; i++) {
     const x = s[2 * i], y = s[2 * i + 1];
@@ -216,33 +223,36 @@ function eraseFrom(o, e) {
   let piece = null;
   for (let i = 0; i < n; i++) {
     if (gone[i]) { piece = null; continue; }
-    if (!piece) pieces.push(piece = { t: 'poly', c: o.c, w: o.w, p: [], graze: false });
-    piece.p.push(s[2 * i], s[2 * i + 1]);
+    if (!piece) pieces.push(piece = { t: 'poly', c: o.c, w: o.w, p: [], graze: false, ...(o.op < 1 && { op: o.op }), ...(s.q && { q: [] }) });
+    piece.p.push(s[2 * i], s[2 * i + 1]); piece.q?.push(s.q[i]);
     piece.graze ||= touched[i];
   }
   return pieces.filter(q => q.p.length >= 4).map(({ graze, ...q }) => {
     const x = (o.x || []).filter(c => touches_(q, c));
     if (graze) x.push(e);
-    q.p = simplify(q.p);
+    [q.p, q.q] = simplify(q.p, q.q, o.w);
+    if (!q.q) delete q.q;
     return x.length ? { ...q, x } : q;
   });
 }
-// Douglas-Peucker: drop points within 0.01 mm of the line between kept neighbours (straight runs shrink to 2 points)
-function simplify(p) {
+// Douglas-Peucker: drop points within 0.01 mm of the line between kept neighbours (straight runs shrink to 2 points).
+// With width factors q (line width w) a point also stays where the width bends. Returns [p, q].
+function simplify(p, q, w) {
   const n = p.length / 2;
-  if (n < 3) return p;
+  if (n < 3) return [p, q];
   const keep = new Uint8Array(n), stack = [[0, n - 1]];
   keep[0] = keep[n - 1] = 1;
   while (stack.length) {
     const [a, b] = stack.pop();
     let far = 0, idx = -1;
     for (let i = a + 1; i < b; i++) {
-      const d = segDist(p[2 * i], p[2 * i + 1], p[2 * a], p[2 * a + 1], p[2 * b], p[2 * b + 1]);
+      let d = segDist(p[2 * i], p[2 * i + 1], p[2 * a], p[2 * a + 1], p[2 * b], p[2 * b + 1]);
+      if (q) d = Math.max(d, Math.abs(q[i] - q[a] - (q[b] - q[a]) * (i - a) / (b - a)) * w / 2);
       if (d > far) { far = d; idx = i; }
     }
     if (far > 0.01) { keep[idx] = 1; stack.push([a, idx], [idx, b]); }
   }
-  return p.filter((_, i) => keep[i >> 1]);
+  return [p.filter((_, i) => keep[i >> 1]), q?.filter((_, i) => keep[i]).map(v => Math.round(v * 100) / 100)];
 }
 const applyErase = (objs, e) => objs.flatMap(o => eraseFrom(o, e));
 // older versions kept partial erases as loose page strokes (v2) or as pixel cuts on whole shapes (v3)
@@ -303,6 +313,7 @@ function drawShape(ctx, o) {
     ctx.restore();
     return;
   }
+  if (o.q) return drawVar(ctx, o);
   ctx.lineWidth = o.w; ctx.lineCap = ctx.lineJoin = 'round';
   // eraser strokes punch holes into everything drawn before them
   ctx.globalCompositeOperation = o.t === 'erase' ? 'destination-out' : 'source-over';
@@ -317,6 +328,23 @@ function drawShape(ctx, o) {
   }
   ctx.stroke();
   ctx.globalCompositeOperation = 'source-over';
+}
+// a pressure stroke: runs of nearly equal width, each one ordinary round-capped stroke (a filled outline of discs was
+// ~800x slower). Runs overlap at their caps, so a see-through pressure stroke goes via the scratch layer (drawObj).
+const Q_STEP = 0.04;
+function drawVar(ctx, o) {
+  const s = centerline(o, bbox(o), 0.1), q = s.q, n = s.length / 2;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  if (n === 1) { ctx.beginPath(); ctx.arc(s[0], s[1], o.w * q[0] / 2, 0, 2 * Math.PI); ctx.fill(); return; }
+  for (let i = 0; i < n - 1;) {
+    const w = q[i];
+    ctx.beginPath(); ctx.moveTo(s[2 * i], s[2 * i + 1]);
+    let j = i + 1;
+    for (; j < n - 1 && Math.abs(q[j] - w) < Q_STEP; j++) ctx.lineTo(s[2 * j], s[2 * j + 1]);
+    ctx.lineTo(s[2 * j], s[2 * j + 1]);
+    ctx.lineWidth = o.w * w; ctx.stroke();
+    i = j;
+  }
 }
 // export + thumbnails: objects on transparent, then white paper slid underneath (so erased spots end up white)
 function paint(ctx, objs, k, W, H) {
@@ -406,7 +434,7 @@ function gestureMove(e) {
 }
 function cancelAct() {
   if (pending) { P.pages = pending.pages; cur = pending.cur; pending = null; }
-  act = null; sel = null; showLive(null); redraw();
+  act = null; sel = null; live.style.opacity = ''; showLive(null); redraw();
   if (needFit) fit();
 }
 
@@ -600,16 +628,85 @@ function recolor(o, c) {
   x.drawImage(f.img, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = c; x.fillRect(0, 0, k.width, k.height);
   return { ...o, c, m: k.toDataURL('image/png') };
 }
+// mirror across the line x = c (ax 0) or y = c (ax 1); text keeps reading the right way, only its place mirrors
+function flip(o, ax, c) {
+  const fp = p => p.map((v, i) => i % 2 === ax ? 2 * c - v : v);
+  let n;
+  if (o.t === 'text') {
+    mctx.font = `${o.s * 10}px ${FONT}`;
+    const lines = o.text.split('\n'), w = Math.max(...lines.map(l => mctx.measureText(l).width)) / 10, h = lines.length * o.s * 1.2;
+    const m = fp(rotPts([[w / 2, h / 2]], o.p[0], o.p[1], o.a || 0)[0]), a = -(o.a || 0);
+    const { a: _, ...t } = o;
+    n = { ...t, p: rotPts([[-w / 2, -h / 2]], m[0], m[1], a)[0], ...(a && { a }) };
+  } else if (o.t === 'fill') {
+    const f = fillEntry(o);
+    if (!f.ok) return o;
+    const k = document.createElement('canvas'), x = k.getContext('2d'), p = fp(o.p);
+    k.width = f.img.naturalWidth; k.height = f.img.naturalHeight;
+    x.translate(ax ? 0 : k.width, ax ? k.height : 0); x.scale(ax ? 1 : -1, ax ? -1 : 1); x.drawImage(f.img, 0, 0);
+    n = { ...o, p: [Math.min(p[0], p[2]), Math.min(p[1], p[3]), Math.max(p[0], p[2]), Math.max(p[1], p[3])], m: k.toDataURL('image/png'), ...(o.a && { a: -o.a }) };
+  } else if (o.t === 'rect') { const p = fp(o.p); n = { ...o, p: [Math.min(p[0], p[2]), Math.min(p[1], p[3]), Math.max(p[0], p[2]), Math.max(p[1], p[3])] }; }
+  else n = { ...o, p: fp(o.p) };
+  if (o.x) n.x = o.x.map(e => ({ ...e, p: fp(e.p) }));
+  return n;
+}
+function flipSel(ax) {
+  if (!sel || act) return;
+  const f = sel.f;
+  editSel(o => flip(o, ax, ax ? f.cy : f.cx), true);
+  sel.f = { ...f, a: -f.a };
+  showLive(null);
+}
+function dupSel() {
+  if (!sel || act) return;
+  const objs = sel.idx.slice().sort((a, b) => a - b).map(i => transformObj(P.pages[cur][i], (x, y) => [x + 5, y + 5], 1, 0));
+  const n = P.pages[cur].length;
+  commit(() => P.pages[cur].push(...objs));
+  const idx = objs.map((_, i) => n + i);
+  sel = { idx, f: selFrame(idx) };
+  showLive(null);
+}
+// comic panel layouts: one entry per row = how many panels side by side; 10 mm margin, 5 mm gutter
+const LAYOUTS = [[1, 1], [1, 1, 1], [2, 2], [2, 2, 2], [1, 2], [2, 1]];
+function addLayout(rows) {
+  const M = 10, G = 5, h = (P.h - 2 * M - G * (rows.length - 1)) / rows.length, objs = [];
+  rows.forEach((cols, r) => {
+    const w = (P.w - 2 * M - G * (cols - 1)) / cols, y = M + r * (h + G);
+    for (let c = 0; c < cols; c++) { const x = M + c * (w + G); objs.push({ t: 'rect', c: st.color, w: st.width, p: [x, y, x + w, y + h], ...(st.op < 1 && { op: st.op }) }); }
+  });
+  commit(() => P.pages[cur].push(...objs));
+}
+function layoutIcon(rows) {
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), H = 26 / rows.length;
+  svg.setAttribute('viewBox', '0 0 20 28'); svg.setAttribute('width', '20'); svg.setAttribute('height', '28');
+  rows.forEach((cols, r) => {
+    for (let c = 0; c < cols; c++) {
+      const e = document.createElementNS(ns, 'rect'), W = 18 / cols;
+      for (const [k, v] of Object.entries({ x: 1 + c * W + 0.7, y: 1 + r * H + 0.7, width: W - 1.4, height: H - 1.4, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.3 })) e.setAttribute(k, v);
+      svg.append(e);
+    }
+  });
+  return svg;
+}
+// eyedropper: the colour under the finger as it shows on white paper
+function pickColor(e) {
+  const r = base.getBoundingClientRect(), d = devicePixelRatio || 1;
+  const v = bctx.getImageData(Math.round((e.clientX - r.left) * d), Math.round((e.clientY - r.top) * d), 1, 1).data, a = v[3] / 255;
+  const c = '#' + [0, 1, 2].map(i => Math.round(v[i] * a + 255 * (1 - a)).toString(16).padStart(2, '0')).join('');
+  setPick(false);
+  setColor(c); editSel(o => recolor(o, c), true);
+}
+function setPick(v) { st.pick = v; $('#pick').classList.toggle('on', v); }
 const setOp = (o, v) => { const { op, ...q } = o; return v < 1 ? { ...q, op: v } : q; };
 // copy / cut / paste, also onto another page; objects are immutable, so the clipboard shares them
 let clip = null;
 function selBtns() {
-  for (const b of document.querySelectorAll('#sizes [data-clip]')) b.disabled = b.dataset.clip === 'paste' ? !clip : !sel;
+  for (const b of document.querySelectorAll('#sizes [data-clip], #sizes [data-sel]')) b.disabled = b.dataset.clip === 'paste' ? !clip : !sel;
   const r = $('#selop');
   if (r && !selEd) {
     r.disabled = !sel;
-    const v = sel ? Math.round((1 - (P.pages[cur][sel.idx[0]].op ?? 1)) * 100) : 0;
-    r.value = v; $('#selopval').textContent = v + ' %';
+    const v = sel ? Math.round((1 - (P.pages[cur][sel.idx[0]]?.op ?? 1)) * 100) : 0;
+    r.value = v; $('#selopval').textContent = v + '\u00a0%';
   }
 }
 function clipDo(k) {
@@ -663,7 +760,7 @@ function transformObj(o, fn, sc, th) {
     n = { ...o, p: [cx - hw, cy - hh, cx + hw, cy + hh], a: (o.a || 0) + th };
   } else if (o.t === 'rect') {
     const q = o.p, c = [q[0], q[1], q[2], q[1], q[2], q[3], q[0], q[3], q[0], q[1]];
-    if (th) n = { t: 'poly', c: o.c, w: o.w * sc, p: tp(c) }; // a turned rectangle is no longer axis-aligned
+    if (th) n = { t: 'poly', c: o.c, w: o.w * sc, p: tp(c), ...(o.op < 1 && { op: o.op }) }; // a turned rectangle is no longer axis-aligned
     else { const t = tp(q); n = { ...o, w: o.w * sc, p: [Math.min(t[0], t[2]), Math.min(t[1], t[3]), Math.max(t[0], t[2]), Math.max(t[1], t[3])] }; }
   } else n = { ...o, w: o.w * sc, p: tp(o.p) };
   if (o.x) n.x = o.x.map(e => ({ ...e, w: e.w * sc, p: tp(e.p) }));
@@ -737,11 +834,15 @@ live.addEventListener('pointerdown', e => {
   if (textEdit) { finishText(true); return; }
   if (act) return;
   if (base.style.transform) redraw(); // a zoom is still waiting for its sharp redraw
+  if (st.pick) return pickColor(e);
   live.setPointerCapture(e.pointerId);
   const r = live.getBoundingClientRect(), [x, y] = pos(e, r), t = st.tool;
   act = { id: e.pointerId, touch: e.pointerType === 'touch', t, r, x0: x, y0: y, sm: 1.2 / scale, n: 0 };
   if (t === 'pen' || t === 'write') act.o = { t: 'pen', c: st.color, w: st.width, p: [x, y] };
   else if (t === 'line' || t === 'rect') act.o = { t, c: st.color, w: st.width, p: [x, y, x, y] };
+  // a see-through pen (highlighter) keeps one width: see-through pressure strokes redraw ~10x slower
+  if (t === 'pen' && st.pressure && st.op === 1 && e.pointerType === 'pen') act.o.q = [qOf(e.pressure)];
+  if (act.o && t !== 'erase' && st.op < 1) live.style.opacity = st.op; // see-through preview; the object itself gets op on lift
   else if (t === 'select') {
     let h = selHandle(x, y);
     if (!h) {
@@ -759,7 +860,8 @@ live.addEventListener('pointerdown', e => {
 function inkNew(ctx) {
   const p = act.o.p;
   if (p.length === act.n) return;
-  drawShape(ctx, { ...act.o, p: p.slice(Math.max(0, act.n - 2)) });
+  const k = Math.max(0, act.n - 2);
+  drawShape(ctx, { ...act.o, p: p.slice(k), ...(act.o.q && { q: act.o.q.slice(k / 2) }) });
   act.n = p.length;
 }
 // writing is previewed already smoothed, at most once per frame
@@ -778,7 +880,11 @@ function move(e) {
     const [x, y] = pos(ev, act.r);
     if (act.o?.t === 'pen' || act.o?.t === 'erase') {
       const p = act.o.p;
-      if (Math.hypot(x - p[p.length - 2], y - p[p.length - 1]) >= 0.5 / scale) p.push(x, y); // half a screen px
+      if (Math.hypot(x - p[p.length - 2], y - p[p.length - 1]) >= 0.5 / scale) { // half a screen px
+        p.push(x, y);
+        const q = act.o.q;
+        if (q) q.push(q[q.length - 1] * 0.6 + qOf(ev.pressure) * 0.4); // calm the Pencil's pressure jitter
+      }
     } else if (act.t === 'erase') erase(x, y);
   }
   const [x, y] = pos(e, act.r);
@@ -802,6 +908,9 @@ function up(e) {
   if (touches.delete(e.pointerId) && !touches.size && gestured) { gestured = false; if (scale <= fitScale * 1.02) fit(); } // a resting palm alone changes nothing
   if (!act || e.pointerId !== act.id) return;
   const a = act; act = null;
+  live.style.opacity = '';
+  if (a.o && a.o.t !== 'erase' && st.op < 1) a.o.op = st.op;
+  if (a.o?.q) { const q = a.o.q; if (Math.max(...q) - Math.min(...q) < 0.05) delete a.o.q; else a.o.q = q.map(v => Math.round(v * 100) / 100); }
   if (a.o?.t !== 'pen') showLive(null);
   const p = a.o?.p;
   if (a.o?.t === 'erase') commit(() => { P.pages[cur] = applyErase(P.pages[cur], a.o); });
@@ -902,18 +1011,34 @@ function buildSizes() {
   sizeDot = null;
   const t = st.tool, box = $('#sizes'), items = [];
   box.hidden = t === 'fill';
-  if (t === 'select') for (const [k, label] of [['copy', 'Kopírovat'], ['cut', 'Vyjmout'], ['paste', 'Vložit']]) {
-    const b = el('button', 'mode', label);
-    b.dataset.clip = k; b.onclick = () => clipDo(k);
-    items.push(b);
-  }
-  if (t === 'select') {
-    const w = el('label', 'opacity'), v = el('span', '', '0 %'), r = el('input');
-    v.id = 'selopval'; r.id = 'selop'; r.type = 'range'; r.min = 0; r.max = 90; r.step = 5;
+  const opSlider = (val, onInput, onChange) => {
+    const w = el('label', 'opacity'), v = el('span', '', val + '\u00a0%'), r = el('input');
+    r.type = 'range'; r.min = 0; r.max = 90; r.step = 5; r.value = val;
     w.append('Průhlednost: ', v, r);
-    r.addEventListener('input', () => { v.textContent = r.value + ' %'; editSel(o => setOp(o, 1 - r.value / 100)); });
-    r.addEventListener('change', () => selEditDone());
+    r.addEventListener('input', () => { v.textContent = r.value + '\u00a0%'; onInput(+r.value); });
+    if (onChange) r.addEventListener('change', onChange);
+    return [w, v, r];
+  };
+  if (t === 'select') {
+    for (const [k, label, fn] of [['copy', 'Kopírovat'], ['cut', 'Vyjmout'], ['paste', 'Vložit'], ['dup', 'Duplikovat', dupSel]]) {
+      const b = el('button', 'mode', label);
+      b.dataset.clip = k; b.onclick = fn || (() => clipDo(k));
+      items.push(b);
+    }
+    for (const [ax, label, icon] of [[0, 'Zrcadlit vodorovně', '⇆'], [1, 'Zrcadlit svisle', '⇅']]) {
+      const b = el('button', 'mode flip', icon);
+      b.dataset.sel = ''; b.setAttribute('aria-label', label); b.onclick = () => flipSel(ax);
+      items.push(b);
+    }
+    const [w, v, r] = opSlider(0, val => editSel(o => setOp(o, 1 - val / 100)), () => selEditDone());
+    v.id = 'selopval'; r.id = 'selop';
     items.push(w);
+  }
+  if (t === 'pen') {
+    const b = el('button', 'mode wide' + (st.pressure ? ' on' : ''), 'Tlak Pencilu');
+    b.setAttribute('aria-pressed', st.pressure);
+    b.onclick = () => { st.pressure = !st.pressure; localStorage.setItem('pressure', st.pressure ? '1' : '0'); buildSizes(); };
+    items.push(b);
   }
   if (t === 'erase') for (const [m, label] of [['part', 'Část'], ['whole', 'Celé tahy']]) {
     const b = el('button', 'mode' + (st.eraseMode === m ? ' on' : ''), label);
@@ -928,6 +1053,16 @@ function buildSizes() {
     items.push(b);
   });
   else if (t !== 'select' && (t !== 'erase' || st.eraseMode === 'part')) items.push(sizeSlider(t === 'erase' ? 'eraseWidth' : 'width'));
+  if (['pen', 'write', 'line', 'rect'].includes(t))
+    items.push(opSlider(Math.round((1 - st.op) * 100), val => { st.op = 1 - val / 100; localStorage.setItem('penOp', st.op); })[0]);
+  if (t === 'rect') {
+    items.push(el('div', 'label', 'Panely na stránku:'));
+    for (const rows of LAYOUTS) {
+      const b = el('button', 'layout');
+      b.setAttribute('aria-label', 'Panely ' + rows.join(' + ')); b.append(layoutIcon(rows)); b.onclick = () => addLayout(rows);
+      items.push(b);
+    }
+  }
   box.replaceChildren(...items);
   selBtns();
 }
@@ -937,7 +1072,11 @@ for (const c of COLORS) {
   const b = el('button', 'sw'); b.style.background = c; b.dataset.c = c;
   b.setAttribute('aria-label', 'Barva ' + c); b.onclick = () => { setColor(c); editSel(o => recolor(o, c), true); }; colorBox.append(b);
 }
-colorBox.append(custom);
+const pick = el('button', 'sw pick');
+pick.id = 'pick'; pick.setAttribute('aria-label', 'Kapátko: vzít barvu z kresby');
+pick.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M14 4l6 6M17 7l-10 10-3 1 1-3L15 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+pick.onclick = () => setPick(!st.pick);
+colorBox.append(custom, pick);
 picker.addEventListener('input', () => { setColor(picker.value); editSel(o => recolor(o, picker.value)); });
 picker.addEventListener('change', () => selEditDone());
 function setColor(c) {
@@ -984,6 +1123,27 @@ function updateUI() {
   $('#redo').disabled = !redo.length;
 }
 const go = i => { finishText(true); clearSel(); cur = i; redraw(); updateUI(); };
+// page overview: thumbnails, tap to open, arrows to move a page
+async function showPages() {
+  finishText(true); clearSel();
+  await fillsReady(P.pages);
+  const d = $('#pages'), list = $('#pagelist'), n = P.pages.length;
+  list.replaceChildren(...P.pages.map((pg, i) => {
+    const c = renderPage(P, pg, 150 / Math.max(P.w, P.h)), card = el('div', 'pg' + (i === cur ? ' cur' : '')), row = el('div', 'pgrow');
+    c.onclick = () => { d.close(); go(i); };
+    const mv = (to, label, icon) => {
+      const b = el('button', '', icon); b.setAttribute('aria-label', label); b.disabled = to < 0 || to >= n;
+      b.onclick = () => { commit(() => { const [x] = P.pages.splice(i, 1); P.pages.splice(to, 0, x); cur = to; }); showPages(); };
+      return b;
+    };
+    row.append(mv(i - 1, `Posunout stránku ${i + 1} dopředu`, '◀'), el('span', '', String(i + 1)), mv(i + 1, `Posunout stránku ${i + 1} dozadu`, '▶'));
+    card.append(c, row);
+    return card;
+  }));
+  if (!d.open) d.showModal();
+}
+$('#pageno').onclick = showPages;
+$('#pagesclose').onclick = () => $('#pages').close();
 $('#prev').onclick = () => go(cur - 1);
 $('#next').onclick = () => go(cur + 1);
 $('#addpage').onclick = () => { finishText(true); commit(() => { P.pages.splice(cur + 1, 0, []); cur++; }); };
@@ -996,7 +1156,7 @@ $('#delpage').onclick = async () => {
 
 // ---------- projects ----------
 function openProject(p) {
-  P = p; cur = 0; undo = []; redo = [];
+  P = p; cur = 0; undo = []; redo = []; sel = null; selEd = null; // a selection never carries over to another project
   if (p.v !== 4) { p.pages = p.pages.map(upgradePage); p.v = 4; save(); }
   $('#home').hidden = true; $('#editor').hidden = false;
   $('#title').textContent = p.name;
@@ -1063,6 +1223,8 @@ function validProject(d) {
     o.p.length >= 2 && o.p.length % 2 === 0 && o.p.every(num) && (o.t === 'text' ? typeof o.text === 'string' && num(o.s) && o.s > 0
       : o.t === 'fill' ? o.p.length === 4 && typeof o.m === 'string' && o.m.startsWith('data:image/png;base64,') : num(o.w) && o.w > 0) &&
     (o.a === undefined || num(o.a)) &&
+    (o.op === undefined || num(o.op) && o.op > 0 && o.op <= 1) &&
+    (o.q === undefined || Array.isArray(o.q) && o.q.length === o.p.length / 2 && o.q.every(v => num(v) && v > 0)) &&
     (o.x === undefined || Array.isArray(o.x) && o.x.every(okErase));
   return d && typeof d.name === 'string' && num(d.w) && num(d.h) && d.w > 0 && d.h > 0 &&
     Array.isArray(d.pages) && d.pages.length > 0 && d.pages.every(pg => Array.isArray(pg) && pg.every(okObj));

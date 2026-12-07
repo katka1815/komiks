@@ -35,7 +35,7 @@
     <button id="redo" aria-label="Znovu">↷</button>
     <span class="sep"></span>
     <button id="prev" aria-label="Předchozí stránka">◀</button>
-    <span id="pageno"></span>
+    <button id="pageno" aria-label="Přehled stránek"></button>
     <button id="next" aria-label="Další stránka">▶</button>
     <button id="addpage" aria-label="Přidat stránku">＋</button>
     <button id="duppage" aria-label="Duplikovat stránku">⧉</button>
@@ -81,6 +81,12 @@
 </section>
 
 <dialog id="dlg"></dialog>
+
+<dialog id="pages">
+  <h2>Stránky</h2>
+  <div id="pagelist"></div>
+  <div class="btns"><button id="pagesclose">Zavřít</button></div>
+</dialog>
 
 <dialog id="exp">
   <h2>Export</h2>

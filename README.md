@@ -28,10 +28,17 @@ Duplikovat a Smazat. Všechno se ukládá samo.
   zmizelo chvění. Konce tahu zůstanou přesně tam, kde jsi začala a skončila. Kde se tah
   vrací zpátky (otočka o 180° ± 10°, třeba při vybarvování čárami tam a zpátky), zůstane
   špička ostrá a na místě.
+  **Tlak Pencilu** (tlačítko pod nástroji, zapnutý) dělá čáru silnější při přitlačení a tenčí při
+  lehkém tahu. Nastavená tloušťka odpovídá střednímu tlaku. Prst a myš kreslí bez tlaku.
+  **Průhlednost** (0–90 %) platí pro Pero, Psaní, Čáru i Obdélník. Průhledné pero kreslí bez tlaku
+  (jako zvýrazňovač), protože průhledné tahy s tlakem se překreslují asi desetkrát pomaleji.
 - **Psaní:** na rukopis. Kreslí jako pero, ale písmo víc uhladí (už při psaní). Špičky písmen
   zůstanou ostré. Tloušťku a barvu má společnou s perem.
 - **Čára:** rovná čára z bodu A do B. Do 5° od vodorovné nebo svislé se srovná.
-- **Obdélník:** na rámečky panelů.
+- **Obdélník:** na rámečky panelů. Pod posuvníky jsou **Panely na stránku**: šest rozvržení
+  (2 nebo 3 pod sebou, 2×2, 2×3, 1 + 2, 2 + 1). Ťuknutím se na stránku přidají obdélníky s okrajem
+  10 mm a mezerou 5 mm, v aktuální barvě a tloušťce. Jsou to obyčejné obdélníky, takže je jde
+  posunout, zvětšit nebo smazat.
 - **Text:** ťukni na místo, napiš text a dej OK. Ťuknutím na existující text ho upravíš.
   Když text smažeš celý, zmizí.
 - **Výběr:** ťukni na tah a rovnou ho táhni, nebo tažením po prázdném místě zakroužkuj
@@ -44,6 +51,8 @@ Duplikovat a Smazat. Všechno se ukládá samo.
   Tlačítka **Kopírovat** a **Vyjmout** uloží výběr do schránky appky. Na jiné stránce (nebo
   v jiném projektu) ho **Vložit** dá na stejné místo a nechá vybraný, takže ho můžeš rovnou posunout.
   Klepnutím na barvu se vybrané věci přebarví, posuvník **Průhlednost** je zprůhlední.
+  **Duplikovat** přidá kopii výběru o 5 mm vedle a vybere ji. **⇆** a **⇅** výběr zrcadlí
+  vodorovně nebo svisle. Text se nezrcadlí do zrcadlového písma, přesune se jen jeho místo.
 - **Guma** má dva režimy:
   - **Část** (tloušťka posuvníkem od 0,1 do 40 mm) maže jen to, přes co přejedeš. Čára, tah
     perem nebo obdélník se v tom místě rozdělí na kousky.
@@ -52,10 +61,13 @@ Duplikovat a Smazat. Všechno se ukládá samo.
   čarami a textem. Ťuknutím do vyplněného místa jinou barvou ho přebarvíš. Ťuknutím mimo
   všechno obarvíš pozadí. Když je v ohraničení mezera, barva proteče ven, pak dej Zpět,
   dokresli mezeru a zkus to znovu. Výplň jde posunout, smazat gumou i vrátit přes Zpět.
-- **Barvy:** deset základních a duhové pole pro vlastní barvu.
+- **Barvy:** deset základních a duhové pole pro vlastní barvu. **Kapátko** (vedle duhového pole):
+  ťukni na něj a pak do kresby, barva se vezme z místa, kam ťukneš. Když je něco vybrané, přebarví
+  se i výběr.
 
 **Horní lišta:** zpět/znovu (funguje pro všechny akce včetně práce se stránkami), přepínání
-stránek a „2 / 5“, přidat, duplikovat a smazat stránku, přepínač **Jen Pencil** a Export.
+stránek a „2 / 5“ (ťuknutím otevře **přehled stránek**: náhledy, ťuknutím na náhled na stránku
+přejdeš, šipkami pod ním ji posuneš dopředu nebo dozadu), přidat, duplikovat a smazat stránku, přepínač **Jen Pencil** a Export.
 
 **Mřížka** (ikona mřížky v horní liště): otevře panel, kde mřížku zapneš, vybereš její barvu a posuvníky nastavíš šířku sloupce
 a výšku řádku (2 až 50 mm). Je jen na pomoc při psaní, v exportu není. Druhým ťuknutím na ikonu se panel zavře.
@@ -108,6 +120,8 @@ Všechno je v milimetrech, takže kresba sedí při každé velikosti obrazovky 
 Projekt { id, name, w, h, v: 4, pages: [[objekt…], …], updated }
 objekt  { t: 'pen' | 'line' | 'rect', c: barva, w: tloušťka, p: [x, y, x, y…] }
         { t: 'poly', c, w, p: [x, y, x, y…] }   kousek rozdělené čáry (rovné úseky)
+        pen a poly můžou mít q: [násobek tloušťky pro každý bod]   tlak Pencilu, 0,3–1,6
+        kterýkoli může mít op: krytí 0–1 (chybí = plné)
         { t: 'text', c: barva, s: velikost písma, p: [x, y], text, a?: úhel }
         { t: 'fill', c: barva, p: [x0, y0, x1, y1], m: 'data:image/png;base64,…', a?: úhel }   výplň kyblíkem
         kterýkoli může mít x: [{ t: 'erase', c, w: tloušťka gumy, p: [x, y…] }, …]
@@ -177,6 +191,13 @@ objekt  { t: 'pen' | 'line' | 'rect', c: barva, w: tloušťka, p: [x, y, x, y…
   ostatní výplně, ale pod všechno ostatní. Obrázky výplní se dekódují jednou a pamatují se
   (`fillCache`). Export a náhledy na ně počkají (`fillsReady`). Zásah posunem a gumou
   „Celé tahy“ se pozná podle průhlednosti masky.
+- **Tlak** (`qOf`, `drawVar`): tlak 0–1 se převede na násobek tloušťky 0,3 + 1,4 × tlak (0,3–1,6)
+  a vyhladí se (60 % předchozí hodnoty). Tah s `q` se kreslí po úsecích, kde se tloušťka liší míň
+  než o 0,04: každý úsek je obyčejná čára s kulatými konci. Obrys z koleček a lichoběžníků vyplněný
+  najednou byl asi 800× pomalejší. Na plné testovací stránce (400 dlouhých tahů) trvá překreslení
+  bez tlaku asi 120 ms a s tlakem asi 350 ms (Chromium na noťasu). Průhledný tah s tlakem jde přes
+  `scratch`, jinak by se úseky v místě překryvu ztmavily. Proto je to asi 10× pomalejší a průhledné
+  pero tlak nezapisuje. Guma rozdělí i tah s tlakem: `centerline` a `simplify` nesou `q` s sebou.
 - **Mřížka** (`showGrid`): SVG v mm uvnitř `#paper`, tedy pod plátny. Nastavení je v `localStorage`.
 - **Export:** každá stránka se vykreslí do pomocného plátna v 200 DPI. Když by měla víc
   než 15 Mpx (limit iOS Safari je asi 16,7 Mpx), DPI se sníží. Plátno se hned uvolní
@@ -236,7 +257,10 @@ tlačítkem „Sdílet soubor“. Opravdové sdílení se dá vyzkoušet jen na 
 - Schránka potřebuje internet. Bez něj appka napíše „schránka není dostupná“, ostatní
   exporty fungují dál offline.
 - Testované jen v desktopovém Chromiu s rozměry iPadu. Na skutečném iPadu s Apple
-  Pencil zatím ne.
+  Pencil zatím ne. Tlak byl vyzkoušený jen se simulovanými hodnotami, převod tlaku na tloušťku
+  bude potřeba doladit podle Katky.
+- Hodně tahů s tlakem, které jsou navíc průhledné (třeba po změně průhlednosti výběru), zpomalí
+  kreslení a zoom.
 - „Stáhnout“ v appce spuštěné z plochy může iOS blokovat. Spolehlivá cesta je
   „Sdílet / poslat“ → Uložit do Souborů.
 - Text a čáry jen škrtnuté gumou po okraji si nesou pixelový ořez. Když jich je na stránce
