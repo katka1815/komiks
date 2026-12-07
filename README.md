@@ -43,6 +43,7 @@ Duplikovat a Smazat. Všechno se ukládá samo.
   Čáry a písmo se zvětšují spolu s výběrem. Ťuknutím mimo výběr ho zrušíš.
   Tlačítka **Kopírovat** a **Vyjmout** uloží výběr do schránky appky. Na jiné stránce (nebo
   v jiném projektu) ho **Vložit** dá na stejné místo a nechá vybraný, takže ho můžeš rovnou posunout.
+  Klepnutím na barvu se vybrané věci přebarví, posuvník **Průhlednost** je zprůhlední.
 - **Guma** má dva režimy:
   - **Část** (tloušťka posuvníkem od 0,1 do 40 mm) maže jen to, přes co přejedeš. Čára, tah
     perem nebo obdélník se v tom místě rozdělí na kousky.

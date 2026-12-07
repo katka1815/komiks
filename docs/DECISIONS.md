@@ -2,6 +2,15 @@
 
 Nejnovější nahoře. Ke každé změně: co, proč a co zůstává otevřené.
 
+## 2026-12-07: Barva a průhlednost výběru (`komiks-v13`)
+
+- Když je ve Výběru něco vybrané, klepnutí na barvu přebarví všechno vybrané, včetně textu a kyblíku.
+  U kyblíku se přebarví jeho maska (PNG), protože barva je zapečená v obrázku.
+- Posuvník **Průhlednost** (0–90 %) ukládá k objektu `op` (krytí 0–1, chybí = plné). Uplatní se při
+  kreslení i v exportu, protože obojí jde přes `drawObj`.
+- Posuvník a vlastní barva mění výběr živě. Do historie jde jen jeden krok, až se pustí.
+- Průhlednost je jen pro vybrané věci. Pero s průhledností appka nemá, o to Katka nežádala.
+
 ## 2026-12-07: Kopírovat, vyjmout a vložit výběr (`komiks-v12`)
 
 - Katka potřebovala přesunout půlku strany 3 na stranu 4. Nástroj Výběr má teď v liště tlačítka

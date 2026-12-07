@@ -93,7 +93,12 @@ const confirmDel = async msg => (await modal(msg, '', [['Zrušit', ''], ['Smazat
 // Partial erases live on the object they hit (o.x), so the holes move with it.
 // Such an object is drawn alone on a scratch layer, the holes are punched there, then copied over.
 const scratch = document.createElement('canvas');
+// o.op = opacity 0..1, missing means fully opaque
 function drawObj(ctx, o) {
+  if (!(o.op < 1)) return drawObj1(ctx, o);
+  ctx.save(); ctx.globalAlpha = o.op; drawObj1(ctx, o); ctx.restore();
+}
+function drawObj1(ctx, o) {
   if (!o.x?.length) return drawShape(ctx, o);
   const W = ctx.canvas.width, H = ctx.canvas.height, m = ctx.getTransform(), b = bbox(o);
   const x0 = Math.max(0, Math.floor(m.a * b[0] + m.e)), y0 = Math.max(0, Math.floor(m.d * b[1] + m.f));
@@ -457,8 +462,8 @@ function end(changed, added) {
 const commit = fn => { begin(); fn(); end(true); };
 const add = o => { begin(); P.pages[cur].push(o); end(true, o); }; // a new top object: draw just that one, not the whole page
 function restore(s) { sel = null; P.pages = s.pages; cur = s.cur; save(); redraw(); updateUI(); showLive(null); }
-$('#undo').onclick = () => { finishText(true); if (act || !undo.length) return; redo.push(snap()); restore(undo.pop()); };
-$('#redo').onclick = () => { finishText(true); if (act || !redo.length) return; undo.push(snap()); restore(redo.pop()); };
+$('#undo').onclick = () => { finishText(true); selEditDone(); if (act || !undo.length) return; redo.push(snap()); restore(undo.pop()); };
+$('#redo').onclick = () => { finishText(true); selEditDone(); if (act || !redo.length) return; undo.push(snap()); restore(redo.pop()); };
 
 // ---------- bucket fill ----------
 const FILL_K = 6;  // px per mm of fill masks (~150 DPI); the edge tucks under the lines anyway
@@ -576,11 +581,36 @@ const smoothWriting = (p, px) => smooth(densify(p, px), WRITE_SIGMA * px, WRITE_
 
 // ---------- selection: lasso or tap, then move / scale / rotate ----------
 let sel = null; // { idx: indices on the current page, f: frame { cx, cy, w, h, a } }
-function clearSel() { if (sel) { sel = null; if (!act) showLive(null); } }
+function clearSel() { selEditDone(); if (sel) { sel = null; if (!act) showLive(null); } }
+// colour / opacity of the selection: live while a slider or picker moves, one undo step when it is let go
+let selEd = null;
+function editSel(fn, done) {
+  if (!sel || act) return;
+  if (!selEd) { begin(); selEd = sel.idx.map(i => P.pages[cur][i]); }
+  sel.idx.forEach((i, k) => { P.pages[cur][i] = fn(selEd[k]); });
+  if (done) selEditDone(); else { redrawSoon(); showLive(null); }
+}
+function selEditDone() { if (selEd) { selEd = null; end(true); showLive(null); } }
+function recolor(o, c) {
+  if (o.t !== 'fill') return { ...o, c };
+  const f = fillEntry(o);
+  if (!f.ok) return o;
+  const k = document.createElement('canvas'), x = k.getContext('2d');
+  k.width = f.img.naturalWidth; k.height = f.img.naturalHeight;
+  x.drawImage(f.img, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = c; x.fillRect(0, 0, k.width, k.height);
+  return { ...o, c, m: k.toDataURL('image/png') };
+}
+const setOp = (o, v) => { const { op, ...q } = o; return v < 1 ? { ...q, op: v } : q; };
 // copy / cut / paste, also onto another page; objects are immutable, so the clipboard shares them
 let clip = null;
 function selBtns() {
   for (const b of document.querySelectorAll('#sizes [data-clip]')) b.disabled = b.dataset.clip === 'paste' ? !clip : !sel;
+  const r = $('#selop');
+  if (r && !selEd) {
+    r.disabled = !sel;
+    const v = sel ? Math.round((1 - (P.pages[cur][sel.idx[0]].op ?? 1)) * 100) : 0;
+    r.value = v; $('#selopval').textContent = v + ' %';
+  }
 }
 function clipDo(k) {
   if (act) return;
@@ -703,6 +733,7 @@ live.addEventListener('pointerdown', e => {
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (st.pencilOnly || touches.size > 1) { if (act?.touch) cancelAct(); return; }
   }
+  selEditDone();
   if (textEdit) { finishText(true); return; }
   if (act) return;
   if (base.style.transform) redraw(); // a zoom is still waiting for its sharp redraw
@@ -876,6 +907,14 @@ function buildSizes() {
     b.dataset.clip = k; b.onclick = () => clipDo(k);
     items.push(b);
   }
+  if (t === 'select') {
+    const w = el('label', 'opacity'), v = el('span', '', '0 %'), r = el('input');
+    v.id = 'selopval'; r.id = 'selop'; r.type = 'range'; r.min = 0; r.max = 90; r.step = 5;
+    w.append('Průhlednost: ', v, r);
+    r.addEventListener('input', () => { v.textContent = r.value + ' %'; editSel(o => setOp(o, 1 - r.value / 100)); });
+    r.addEventListener('change', () => selEditDone());
+    items.push(w);
+  }
   if (t === 'erase') for (const [m, label] of [['part', 'Část'], ['whole', 'Celé tahy']]) {
     const b = el('button', 'mode' + (st.eraseMode === m ? ' on' : ''), label);
     b.onclick = () => { st.eraseMode = m; localStorage.setItem('eraseMode', m); buildSizes(); };
@@ -896,10 +935,11 @@ const colorBox = $('#colors'), custom = el('label', 'sw custom'), picker = el('i
 picker.type = 'color'; picker.setAttribute('aria-label', 'Vlastní barva'); custom.append(picker);
 for (const c of COLORS) {
   const b = el('button', 'sw'); b.style.background = c; b.dataset.c = c;
-  b.setAttribute('aria-label', 'Barva ' + c); b.onclick = () => setColor(c); colorBox.append(b);
+  b.setAttribute('aria-label', 'Barva ' + c); b.onclick = () => { setColor(c); editSel(o => recolor(o, c), true); }; colorBox.append(b);
 }
 colorBox.append(custom);
-picker.addEventListener('input', () => setColor(picker.value));
+picker.addEventListener('input', () => { setColor(picker.value); editSel(o => recolor(o, picker.value)); });
+picker.addEventListener('change', () => selEditDone());
 function setColor(c) {
   st.color = c;
   let found = false;

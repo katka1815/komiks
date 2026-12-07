@@ -53,6 +53,8 @@ h1 { margin: 0; font-size: 28px; }
 #tools small { font-size: 10px; }
 #sizes .mode { font-size: 12px; line-height: 1.1; }
 #sizes [data-clip] { grid-column: 1 / -1; height: 40px; font-size: 14px; }
+#sizes .opacity { grid-column: 1 / -1; font-size: 13px; }
+#sizes .opacity input { width: 100%; margin: 6px 0; touch-action: none; }
 .slider { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .dotbox { height: 44px; display: flex; align-items: center; justify-content: center; }
 .slider .val { font-size: 13px; font-variant-numeric: tabular-nums; }
