@@ -41,6 +41,8 @@ Duplikovat a Smazat. Všechno se ukládá samo.
   - tažením za kolečko nad rámečkem ho otočíš.
 
   Čáry a písmo se zvětšují spolu s výběrem. Ťuknutím mimo výběr ho zrušíš.
+  Tlačítka **Kopírovat** a **Vyjmout** uloží výběr do schránky appky. Na jiné stránce (nebo
+  v jiném projektu) ho **Vložit** dá na stejné místo a nechá vybraný, takže ho můžeš rovnou posunout.
 - **Guma** má dva režimy:
   - **Část** (tloušťka posuvníkem od 0,1 do 40 mm) maže jen to, přes co přejedeš. Čára, tah
     perem nebo obdélník se v tom místě rozdělí na kousky.
@@ -144,6 +146,7 @@ objekt  { t: 'pen' | 'line' | 'rect', c: barva, w: tloušťka, p: [x, y, x, y…
   rámečku) se vždy počítají z původních objektů (`transformObj`), takže se nehromadí
   zaokrouhlovací chyby. Tloušťka čar, velikost písma i ořezy gumy se škálují spolu s výběrem.
   Rámeček a úchyty se kreslí na plátno `live`. Zpět, změna nástroje nebo stránky výběr zruší.
+  Schránka `clip` (`clipDo`) drží stejné neměnné objekty, vložení je přidá na konec stránky.
 - **Guma „Část“** (`eraseFrom`):
   - Jestli se guma objektu dotkne, zjistí `touches_` porovnáním úseček gumy s úsečkami
     objektu. Je to rychlé i pro 0,1mm gumu.

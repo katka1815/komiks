@@ -2,6 +2,15 @@
 
 Nejnovější nahoře. Ke každé změně: co, proč a co zůstává otevřené.
 
+## 2026-12-07: Kopírovat, vyjmout a vložit výběr (`komiks-v12`)
+
+- Katka potřebovala přesunout půlku strany 3 na stranu 4. Nástroj Výběr má teď v liště tlačítka
+  **Kopírovat**, **Vyjmout** a **Vložit**.
+- Vložená kresba je na stejném místě jako v originále a zůstane vybraná, takže ji jde hned posunout.
+- Schránka je jen v paměti appky. Platí i mezi projekty, ale zavření appky ji smaže. Systémová schránka
+  se nepoužívá. Vyjmutí a vložení jsou dva samostatné kroky zpět.
+- Commit `b02f3b5` (v11) vyšel až 6. 12. Mřížka a Psaní ležely od 29. 11. necommitnuté, proto je Katka v appce neviděla.
+
 ## 2026-11-29: Mřížka na psaní (`komiks-v11`)
 
 - Katka chtěla mřížku s nastavitelnou šířkou sloupců a řádků, aby psala podobně velkým písmem.

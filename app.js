@@ -349,7 +349,7 @@ function redraw() {
   drawOnBase(P.pages[cur]);
 }
 const redrawSoon = () => { redrawF ||= requestAnimationFrame(() => { redrawF = 0; if (P) redraw(); }); };
-function showLive(o) { viewCtx(lctx); if (o) drawObj(lctx, o); drawSel(lctx); }
+function showLive(o) { viewCtx(lctx); if (o) drawObj(lctx, o); drawSel(lctx); selBtns(); }
 
 const stage = $('#stage');
 let fitScale = 1, ox = 0, oy = 0, needFit = false, gestured = false;
@@ -577,6 +577,26 @@ const smoothWriting = (p, px) => smooth(densify(p, px), WRITE_SIGMA * px, WRITE_
 // ---------- selection: lasso or tap, then move / scale / rotate ----------
 let sel = null; // { idx: indices on the current page, f: frame { cx, cy, w, h, a } }
 function clearSel() { if (sel) { sel = null; if (!act) showLive(null); } }
+// copy / cut / paste, also onto another page; objects are immutable, so the clipboard shares them
+let clip = null;
+function selBtns() {
+  for (const b of document.querySelectorAll('#sizes [data-clip]')) b.disabled = b.dataset.clip === 'paste' ? !clip : !sel;
+}
+function clipDo(k) {
+  if (act) return;
+  if (k === 'paste') {
+    if (!clip) return;
+    const n = P.pages[cur].length;
+    commit(() => P.pages[cur].push(...clip));
+    const idx = clip.map((_, i) => n + i); // pasted on the same spot, selected, ready to drag
+    sel = { idx, f: selFrame(idx) };
+  } else {
+    if (!sel) return;
+    clip = sel.idx.slice().sort((a, b) => a - b).map(i => P.pages[cur][i]); // keep the drawing order
+    if (k === 'cut') { const out = new Set(sel.idx); sel = null; commit(() => { P.pages[cur] = P.pages[cur].filter((_, i) => !out.has(i)); }); }
+  }
+  showLive(null);
+}
 function selFrame(idx) {
   const b = boxOf(idx.flatMap(i => { const q = bbox(P.pages[cur][i]); return [[q[0], q[1]], [q[2], q[3]]]; }));
   return { cx: (b[0] + b[2]) / 2, cy: (b[1] + b[3]) / 2, w: b[2] - b[0], h: b[3] - b[1], a: 0 };
@@ -850,7 +870,12 @@ function sizeSlider(key) {
 function buildSizes() {
   sizeDot = null;
   const t = st.tool, box = $('#sizes'), items = [];
-  box.hidden = t === 'select' || t === 'fill';
+  box.hidden = t === 'fill';
+  if (t === 'select') for (const [k, label] of [['copy', 'Kopírovat'], ['cut', 'Vyjmout'], ['paste', 'Vložit']]) {
+    const b = el('button', 'mode', label);
+    b.dataset.clip = k; b.onclick = () => clipDo(k);
+    items.push(b);
+  }
   if (t === 'erase') for (const [m, label] of [['part', 'Část'], ['whole', 'Celé tahy']]) {
     const b = el('button', 'mode' + (st.eraseMode === m ? ' on' : ''), label);
     b.onclick = () => { st.eraseMode = m; localStorage.setItem('eraseMode', m); buildSizes(); };
@@ -863,8 +888,9 @@ function buildSizes() {
     b.onclick = () => { st.textSize = v; buildSizes(); styleText(); };
     items.push(b);
   });
-  else if (t !== 'erase' || st.eraseMode === 'part') items.push(sizeSlider(t === 'erase' ? 'eraseWidth' : 'width'));
+  else if (t !== 'select' && (t !== 'erase' || st.eraseMode === 'part')) items.push(sizeSlider(t === 'erase' ? 'eraseWidth' : 'width'));
   box.replaceChildren(...items);
+  selBtns();
 }
 const colorBox = $('#colors'), custom = el('label', 'sw custom'), picker = el('input');
 picker.type = 'color'; picker.setAttribute('aria-label', 'Vlastní barva'); custom.append(picker);
