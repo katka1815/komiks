@@ -149,6 +149,8 @@ objekt  { t: 'pen' | 'line' | 'rect', c: barva, w: tloušťka, p: [x, y, x, y…
   ukazuje rozdělaný tah. Bílý papír je `div#paper` pod nimi. Pohled je `scale` (CSS px
   na mm) a posun `ox`, `oy`. Během zoomu prsty se jen posouvá a zvětšuje hotový obrázek (CSS `transform`),
   po zastavení nebo zvednutí prstů se všechno znovu vykreslí z vektorů, takže to zůstává ostré.
+  Plátna mají `transform-origin: 0 0`, se kterým počítá `applyView`. Bez něj se kresba během gesta
+  zvětšovala od středu a ujížděla od papíru (opraveno ve v15).
   Rozdělaný tah se dokresluje po kouscích (`inkNew`) a hotový tah se na `base` jen přidá (`add`),
   celá stránka se kvůli němu nepřekresluje. Během tahu se plátna nemění (`needFit`). Při otočení iPadu se pohled vrátí na celou stránku (`fit`).
 - **Vstup:** pointer events + `getCoalescedEvents`. Pero, tužka i myš kreslí. Prst

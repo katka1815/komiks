@@ -7,6 +7,12 @@ Nejnovější nahoře. Ke každé změně: co, proč a co zůstává otevřené.
 - Katka: při přiblížení prsty se zvětšoval jen papír a čáry se k němu „docvakly“ až po puštění.
 - Příčina: během gesta se plátno `base` jen posouvá a zvětšuje přes CSS `transform`, ale chyběl
   `transform-origin: 0 0`. Výchozí střed plátna posunul kresbu jinam než papír, dokud se nepřekreslila.
+- Oprava: `transform-origin: 0 0` u `#stage canvas` (style.css). Výpočet posunu v `applyView` počítá se
+  zvětšením od levého horního rohu plátna, takže teď kresba sedí na papíře i během gesta.
+- Proč ne ostré překreslování při každém pohybu prstů: plná stránka se kreslí desítky až stovky ms
+  (s tlakem asi 350 ms), gesto by se trhalo. Proto zůstává rychlé zvětšení hotového obrázku a ostré
+  překreslení 120 ms po zastavení nebo po puštění prstů.
+- Ověřeno jen výpočtem, ne na iPadu. Během gesta je kresba chvíli lehce rozmazaná, to je záměr.
 
 ## 2026-12-07: Tlak Pencilu, přehled stránek, panely, kapátko, zrcadlení, duplikace, průhledné pero (`komiks-v14`)
 
